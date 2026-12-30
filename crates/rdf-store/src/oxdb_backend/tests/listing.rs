@@ -57,3 +57,23 @@ async fn an_undecodable_graph_name_is_left_out_of_reading_all_catalogs() {
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].origin_node, NodeId::new("node-good"));
 }
+
+/// Kept in a directory, the catalogs are there for the next run, whole.
+#[tokio::test]
+async fn a_store_in_a_directory_keeps_its_catalogs() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("catalogs");
+    let cache = OxdbCatalogCache::open(&at).unwrap();
+    cache.upsert(rich_catalog()).await.unwrap();
+    cache.upsert(sample_catalog("gone", "cat")).await.unwrap();
+    assert!(cache.delete(&NodeId::new("gone")).await.unwrap());
+    let before = cache.query(CatalogQuery::all()).await.unwrap();
+    // One program at a time.
+    assert!(OxdbCatalogCache::open(&at).is_err());
+    drop(cache);
+
+    let cache = OxdbCatalogCache::open(&at).unwrap();
+    let after = cache.query(CatalogQuery::all()).await.unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after, before);
+}
