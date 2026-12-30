@@ -461,7 +461,7 @@ pub use iris::{dataset_resource_iri, service_resource_iri};
 pub use sparql::{ALLOW_LIST_CACHE_TTL, PARTIAL_ALLOW_LIST_TTL, POLICY_FILTERED_ATTEMPTS};
 use vocab::*;
 
-/// A [`CatalogCache`] backed by a real [`contreforts_oxdb::Store`], in memory.
+/// A [`CatalogCache`] backed by a real [`contreforts_oxdb::Store`], in memory or in a directory.
 #[derive(Clone)]
 pub struct OxdbCatalogCache {
     store: Arc<Store>,
@@ -502,12 +502,22 @@ impl OxdbCatalogCache {
     /// caller that wants the real RDF/SPARQL machinery without
     /// persistence.
     pub fn in_memory() -> StoreResult<Self> {
-        Ok(Self {
-            store: Arc::new(Store::new()),
+        Ok(Self::over(Store::new()))
+    }
+
+    /// The store in `directory`, made if it isn't there. The catalogs of the last run are readable at
+    /// once, before anything is crawled again. One program at a time has it open.
+    pub fn open(directory: impl AsRef<std::path::Path>) -> StoreResult<Self> {
+        Ok(Self::over(Store::open(directory)?))
+    }
+
+    fn over(store: Store) -> Self {
+        Self {
+            store: Arc::new(store),
             write_sequence: Arc::new(AtomicU64::new(0)),
             allow_lists: Arc::default(),
             partial_allow_lists: Arc::default(),
-        })
+        }
     }
 
     /// Every quad of `graph`, read from one store snapshot - so the
