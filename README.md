@@ -14,7 +14,7 @@ calls a **Catalog Broker**:
 
 It periodically **harvests** DSP catalogs from 1..N configured
 participants as a DSP **Consumer**, decomposes them into a **semantic
-cache** (an Oxigraph-backed RDF triple store), and serves that cache
+cache** (a `contreforts-oxdb` RDF store), and serves that cache
 through a small non-DSP HTTP API. It never answers an incoming DSP
 `CatalogRequestMessage` — that's a dataspace participant's *other*
 connector components' job, the ones this product crawls.
@@ -36,7 +36,7 @@ Three serving surfaces, all non-DSP:
 - **`GET /catalog?node_id=`** — dataset list per participant.
 - **`GET`/`POST /sparql`** — SPARQL 1.1 Protocol over the whole cache
   (all named graphs by default), read-only. See
-  `rdf_store::oxigraph_backend::OxigraphCatalogCache::sparql_query_json`'s
+  `rdf_store::oxdb_backend::OxdbCatalogCache::sparql_query_json`'s
   doc comment for the full contract. Each query is stopped with `503`
   after `broker:sparqlQueryTimeoutMs` (default 10000), and a result over
   `broker:sparqlMaxRows` rows (default 10000) is rejected with `400`.
@@ -77,8 +77,8 @@ image, in [`docs/operations.md`](docs/operations.md).
 
 ## Configuration
 
-Runtime settings come from a Turtle file (`config_graph.ttl`) loaded
-through the vendored `contreforts-config` store, located by
+Runtime settings come from a `contreforts-config` store or from a Turtle
+file, located by
 `CONFIG_STORE_PATH`: a local path, a `file:///` URL, or an `https://` URL
 (plain `http://` only to a loopback address). See [`docs/configuration.md`](docs/configuration.md)
 and [`docs/examples/config_graph.ttl`](docs/examples/config_graph.ttl).
@@ -94,7 +94,7 @@ Rust crates rather than Java SPI modules, echoing EDC's `crawler-spi` /
   constraints and nested `odrl:and`/`odrl:or`/`odrl:xone`/`odrl:andSequence`
   logical groups alike).
 - `rdf-store` — the semantic cache: `CatalogCache` trait and its
-  Oxigraph-backed implementation. See ["The RDF backend"](#the-rdf-backend-semantic-cache).
+  `contreforts-oxdb` implementation. See ["The RDF backend"](#the-rdf-backend-semantic-cache).
 - `dcp-core` — DCP JWS sign/verify and `did:web` primitives, used by
   `crawler`'s **holder** role to present this participant's own
   credential to a gated Catalog Service. `resolve_did` has a timeout, a
@@ -122,33 +122,33 @@ repo (`docs/spikes/`, `docs/adr/`).
 
 ## The RDF backend ("semantic cache")
 
-`rdf-store`'s `CatalogCache` trait is backend-agnostic; `oxigraph_backend::OxigraphCatalogCache`
-implements it on [Oxigraph](https://crates.io/crates/oxigraph) (via
-`contreforts-kg`, an internal wrapper), chosen because a federated
+`rdf-store`'s `CatalogCache` trait is backend-agnostic; `oxdb_backend::OxdbCatalogCache`
+implements it on `contreforts-oxdb`, the RDF store that the other
+`contreforts` and `ds-labs-org` products use, chosen because a federated
 catalog is naturally a set of named graphs and because SPARQL requires a
 real triple store. In-memory only, matching EDC's own federated-catalog
 cache — crawled data is repopulated on every restart, not durably
 stored. It is the only backend: with no participant configured the broker
 serves an empty store, with `/sparql` enabled, and the tests run on the
-same in-memory Oxigraph store.
+same in-memory store.
 
 **Real DCAT triples, not a JSON-blob bridge.** Each crawled `Catalog` is
 decomposed into `dcat:Catalog`/`dcat:Dataset`/`dcat:Distribution`/
 `dcat:DataService`/`dct:format` triples per named graph, plus real
 `odrl:hasPolicy`/`odrl:permission`/`odrl:prohibition`/`odrl:obligation`/
 `odrl:constraint` triples for each dataset's harvested policies — see
-`rdf_store::oxigraph_backend`'s module doc for the exact mapping.
+`rdf_store::oxdb_backend`'s module doc for the exact mapping.
 
 `Dataset.properties: BTreeMap<String, String>` round-trips transparently
 as one `fcns:property/<key>` triple per entry, with no schema change
 needed for a new field. `crawler::collect_datasets_and_services` uses
 this to carry `title`/`description`/`version`/`creatorName`/`thumbnail`/
 `keywords` through to the management API. A test crawls a mock DSP
-participant into a real Oxigraph store and reads every one of them back
+participant into a real store and reads every one of them back
 through the management API with the real client type
-(`catalog_request_route_serves_crawled_dataset_descriptors_from_a_real_oxigraph_store`).
+(`catalog_request_route_serves_crawled_dataset_descriptors_from_a_real_store`).
 
-Each re-crawl replaces a participant's named graph in one Oxigraph
+Each re-crawl replaces a participant's named graph in one store
 transaction, and `/catalog` and the management API read every catalog
 from one store snapshot, so a request served during a crawl sees each
 participant's previous catalog or its new one, never a half-written one.
@@ -166,7 +166,7 @@ commits can fail with `503` after 5 attempts. A store read transaction
 would avoid the retries, but it would hold the store's single writer lock
 for the whole query and stall every crawl.
 
-![Internal architecture of the semantic cache: crawler parses a crawled catalog into a domain value plus a generic properties bag, upserts both through the CatalogCache trait, OxigraphCatalogCache stores one named graph per origin node as real DCAT triples plus one triple per property, and the two serving surfaces (catalog cache API, management API) read the triples and the decoded properties back out via SPARQL](docs/diagrams/semantic-cache-architecture.svg)
+![Internal architecture of the semantic cache: crawler parses a crawled catalog into a domain value plus a generic properties bag, upserts both through the CatalogCache trait, OxdbCatalogCache stores one named graph per origin node as real DCAT triples plus one triple per property, and the two serving surfaces (catalog cache API, management API) read the triples and the decoded properties back out via SPARQL](docs/diagrams/semantic-cache-architecture.svg)
 
 ## Known gaps
 
@@ -199,17 +199,16 @@ for history and the full punch list.
 
 ## Vendored dependencies
 
-`contreforts-kg` and its own dependencies (`contreforts-core`,
-`contreforts-config`) are git submodules under `vendor/`, and real
-members of this workspace — this repo's root `Cargo.toml` decides their
-shared dependency versions and feature defaults. See
-[`vendor/README.md`](vendor/README.md) for details and a known metadata
-caveat.
+`contreforts-config` and its dependency `contreforts-core` are git
+submodules under `vendor/`, and real members of this workspace: this repo's
+root `Cargo.toml` decides their shared dependency versions and feature
+defaults. See [`vendor/README.md`](vendor/README.md) for details and a known
+metadata caveat. `contreforts-oxdb` is an ordinary git dependency, pinned to
+one commit.
 
-**No RocksDB.** Oxigraph's default build pulls in `oxrocksdb-sys`
-(from-source C++/cmake) for on-disk persistence this product never uses
-— see `crates/rdf-store/Cargo.toml`'s comment on the `contreforts-kg`
-dependency line for how that got removed.
+**No RocksDB.** `contreforts-oxdb` is pure Rust. The `oxigraph` crate is
+still in the dependency graph, without its RocksDB feature:
+`contreforts-core`'s declaration crate validates in memory with it.
 
 ## Benchmarks
 
@@ -226,7 +225,7 @@ the `ds-dev-deployment` demo stack reuses its participant/dataset scale.
 ```
 crates/
   catalog-core/           domain types
-  rdf-store/               CatalogCache trait + Oxigraph implementation
+  rdf-store/               CatalogCache trait + contreforts-oxdb implementation
   dcp-core/                DCP JWS/did:web primitives (crawler's holder role)
   crawler/                 crawl engine
   ds-catalog-broker-rs/    HTTP surface: /catalog, /sparql, management API, DCP holder routes
@@ -235,9 +234,8 @@ docs/
   diagrams/                    architecture SVGs referenced from this README
   gap-analysis-2026-08-27.md   how this product's scope was settled
 vendor/
-  contreforts-kg/          Oxigraph wrapper - rdf-store's real backend
-  contreforts-core/        contreforts-kg's dependency
-  contreforts-config/      contreforts-kg's dependency (a second Oxigraph store)
+  contreforts-config/      the configuration store
+  contreforts-core/        contreforts-config's dependency
 compliance/
   harvest-benchmark-2026-08-27.md   harvester-vs-EDC benchmark report
   crawler-edc-fixture/                real EDC 0.18.0 participant fixtures
@@ -254,11 +252,9 @@ cargo test  -p catalog-core -p rdf-store -p ds-catalog-broker-rs -p dcp-core -p 
 `policy-engine`'s tests build the crate for `wasm32-unknown-unknown`, so
 install that target first: `rustup target add wasm32-unknown-unknown`.
 
-Not `--workspace`: `vendor/contreforts-kg` is a real workspace member,
-and `--workspace` would activate its own default `rocksdb` feature (a
-capability its own tests need, not a bug). Scoping to these six crates
-— exactly what `.github/workflows/ci.yml`'s `PRODUCT_CRATES` builds —
-keeps a real build of this product free of that dependency.
+Not `--workspace`: the vendored crates are workspace members too, and their
+own tests and lints are run in their own repositories. These six crates are
+exactly what `.github/workflows/ci.yml`'s `PRODUCT_CRATES` builds.
 
 The container image is built from the [`Dockerfile`](Dockerfile); see
 [`docs/operations.md`](docs/operations.md#container-image).

@@ -460,3 +460,19 @@ async fn catalog_request_route_dataset_id_filter_does_not_resurrect_a_policy_hid
          Got offers: {offers:?}"
     );
 }
+
+/// The same decision for a program that embeds the broker, whatever the settings of its routes say.
+#[test]
+fn an_embedding_program_filters_with_the_claims_of_its_own_login() {
+    let config = odrl_filter::PolicyFilterConfig {
+        filter_when_oauth2_disabled: false,
+        ..Default::default()
+    };
+    let seen = |claims: Option<serde_json::Value>| {
+        let mut catalogs = [catalog_with_open_and_gated_datasets("node", "cat")];
+        odrl_filter::keep_visible(&mut catalogs, claims.as_ref(), &config);
+        catalogs[0].datasets.len()
+    };
+    assert_eq!(seen(None), 1);
+    assert_eq!(seen(Some(eu_resident_claims())), 2);
+}

@@ -44,7 +44,6 @@ async fn an_undecodable_graph_name_is_left_out_of_reading_all_catalogs() {
         let graph = NamedNode::new(graph).unwrap();
         cache
             .store
-            .inner()
             .insert(&Quad::new(
                 NamedNode::new("http://example.org/s").unwrap(),
                 NamedNode::new("http://example.org/p").unwrap(),

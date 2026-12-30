@@ -145,7 +145,7 @@ pub(super) fn odrl_and_sequence_pred() -> NamedNode {
 /// with the `catalog_core::Constraint` constructor for that combinator,
 /// in the precedence of [`catalog_core::LOGICAL_CONSTRAINT_BUILDERS`],
 /// which the crawler also uses when parsing (`xone`, then `or`, then `and`, then
-/// `andSequence`). [`OxigraphCatalogCache::load_constraint`] reads a
+/// `andSequence`). [`OxdbCatalogCache::load_constraint`] reads a
 /// group's predicate from its `fcns:logicalOperator` marker; only when a
 /// hand-crafted resource lacks the marker does it fall back to this
 /// order, taking the first predicate that links a child, the way
@@ -162,7 +162,7 @@ pub(super) fn odrl_assignee_pred() -> NamedNode {
     odrl("assignee")
 }
 
-/// `Policy.id`'s literal home - see the `oxigraph_backend` module doc's "Triples emitted"
+/// `Policy.id`'s literal home - see the `oxdb_backend` module doc's "Triples emitted"
 /// section (policy resource bullets) for why this is a fallback
 /// `fcns:` term rather than an ODRL one.
 pub(super) fn policy_id_pred() -> NamedNode {
@@ -196,7 +196,7 @@ pub(super) fn policy_kind_from_class(class: &NamedNode) -> StoreResult<PolicyKin
 }
 
 /// The key/value-property fallback predicate for a key that isn't
-/// already an absolute IRI - see the `oxigraph_backend` module doc's "Generic properties".
+/// already an absolute IRI - see the `oxdb_backend` module doc's "Generic properties".
 pub(super) fn property_predicate(key: &str) -> NamedNode {
     if let Ok(existing) = NamedNode::new(key) {
         existing

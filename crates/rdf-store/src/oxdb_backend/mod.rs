@@ -1,8 +1,4 @@
-//! A real, Oxigraph-backed [`CatalogCache`], built on `contreforts-kg`'s
-//! `GraphStore` rather than the bare `oxigraph` crate's `Store` directly.
-//!
-//! See the crate's own doc comment ("Implemented backend") for why
-//! `contreforts-kg` rather than raw `oxigraph`.
+//! The [`CatalogCache`] on `contreforts-oxdb`, the RDF store of every Contreforts program.
 //!
 //! ## Quad mapping (real RDF decomposition - gap analysis §3.2)
 //!
@@ -307,10 +303,10 @@
 //! since nothing produces a colliding key today.
 //!
 //! **Test coverage**: this crate's own tests prove the generic-properties
-//! round trip through a real `OxigraphCatalogCache` (write, then read
+//! round trip through a real `OxdbCatalogCache` (write, then read
 //! back) with synthetic keys (e.g. `assetType`), and
 //! `ds_catalog_broker_rs`'s
-//! `catalog_request_route_serves_crawled_dataset_descriptors_from_a_real_oxigraph_store`
+//! `catalog_request_route_serves_crawled_dataset_descriptors_from_a_real_store`
 //! covers the full chain: the crawler parses a DSP dataset's
 //! `title`/`description`/etc., upserts it into *this* store, and the
 //! management API reads it back out.
@@ -343,16 +339,17 @@ use catalog_core::{
     Constraint, DataService, Dataset, Distribution, LOGICAL_CONSTRAINT_BUILDERS, LogicalConstraint,
     LogicalConstraintBuilder, MAX_CONSTRAINT_DEPTH, Policy, PolicyKind, Rule,
 };
-use contreforts_kg::GraphError;
-use contreforts_kg::store::GraphStore;
-use oxigraph::model::{
+use contreforts_oxdb::model::{
     GraphName, GraphNameRef, Literal, NamedNode, NamedOrBlankNode, NamedOrBlankNodeRef, Quad, Term,
 };
-pub use oxigraph::sparql::CancellationToken;
-use oxigraph::sparql::results::{QueryResultsFormat, QueryResultsSerializer};
-use oxigraph::sparql::{PreparedSparqlQuery, QueryEvaluationError, QueryResults, SparqlEvaluator};
-use oxigraph::store::StorageError;
-use spareval::{InternalQuad, QueryableDataset};
+pub use contreforts_oxdb::spareval::CancellationToken;
+use contreforts_oxdb::spareval::{
+    InternalQuad, QueryDatasetSpecification, QueryEvaluationError, QueryEvaluator, QueryResults,
+    QueryableDataset,
+};
+use contreforts_oxdb::spargebra::{Query, SparqlParser};
+use contreforts_oxdb::{QueryError, QueryOptions, StorageError, Store};
+use sparesults::{QueryResultsFormat, QueryResultsSerializer};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -368,12 +365,6 @@ const DCT_NS: &str = "http://purl.org/dc/terms/";
 const ODRL_NS: &str = "http://www.w3.org/ns/odrl/2/";
 const RDF_TYPE_IRI: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
-impl From<GraphError> for StoreError {
-    fn from(err: GraphError) -> Self {
-        StoreError::Backend(err.to_string())
-    }
-}
-
 impl From<StorageError> for StoreError {
     fn from(err: StorageError) -> Self {
         StoreError::Backend(err.to_string())
@@ -381,7 +372,7 @@ impl From<StorageError> for StoreError {
 }
 
 /// Errors specific to evaluating an arbitrary SPARQL query through
-/// [`OxigraphCatalogCache::sparql_query_json`] - kept distinct from
+/// [`OxdbCatalogCache::sparql_query_json`] - kept distinct from
 /// [`StoreError`] because these are about a caller-supplied query
 /// string (usually the caller's own fault: bad syntax, an
 /// unsupported query form), not about the store itself.
@@ -434,17 +425,17 @@ pub enum SparqlError {
     TooManyRows(usize),
     /// A policy-filtered query could not be evaluated against one store
     /// state: the store was written during every one of the attempts
-    /// [`OxigraphCatalogCache::sparql_query_json_policy_filtered`] made.
+    /// [`OxdbCatalogCache::sparql_query_json_policy_filtered`] made.
     /// Retrying the request is safe.
     #[error("the catalog store kept changing while the query ran - retry later")]
     StoreBusy,
 }
 
-/// Bounds on one [`OxigraphCatalogCache::sparql_query_json_limited`]
+/// Bounds on one [`OxdbCatalogCache::sparql_query_json_limited`]
 /// evaluation. The default bounds nothing.
 #[derive(Clone, Default)]
 pub struct SparqlLimits {
-    /// Checked by oxigraph on every triple-pattern lookup and result
+    /// Checked by the evaluator on every triple-pattern lookup and result
     /// row: once cancelled, evaluation stops with
     /// [`SparqlError::Cancelled`] instead of running to completion.
     pub cancellation: Option<CancellationToken>,
@@ -455,7 +446,7 @@ pub struct SparqlLimits {
 
 pub type SparqlQueryResult<T> = Result<T, SparqlError>;
 
-// The submodules below split `OxigraphCatalogCache`'s implementation by
+// The submodules below split `OxdbCatalogCache`'s implementation by
 // concern and share this module's imports and constants via `use super::*`.
 mod iris;
 mod read;
@@ -470,11 +461,10 @@ pub use iris::{dataset_resource_iri, service_resource_iri};
 pub use sparql::{ALLOW_LIST_CACHE_TTL, PARTIAL_ALLOW_LIST_TTL, POLICY_FILTERED_ATTEMPTS};
 use vocab::*;
 
-/// A [`CatalogCache`] backed by a real `contreforts_kg::store::GraphStore`
-/// (Oxigraph under the hood).
+/// A [`CatalogCache`] backed by a real [`contreforts_oxdb::Store`], in memory.
 #[derive(Clone)]
-pub struct OxigraphCatalogCache {
-    store: GraphStore,
+pub struct OxdbCatalogCache {
+    store: Arc<Store>,
     /// Write sequence, shared by every clone. Odd while a write
     /// transaction is open, even otherwise, and it increases on every
     /// write. A reader that sees the same even value before and after
@@ -482,7 +472,7 @@ pub struct OxigraphCatalogCache {
     /// [`WriteSequenceGuard`].
     write_sequence: Arc<AtomicU64>,
     /// Policy allow-lists built by
-    /// [`OxigraphCatalogCache::sparql_query_json_policy_filtered`], by
+    /// [`OxdbCatalogCache::sparql_query_json_policy_filtered`], by
     /// caller key; shared by every clone.
     allow_lists: Arc<std::sync::Mutex<HashMap<String, sparql::CachedAllowList>>>,
     partial_allow_lists: Arc<std::sync::Mutex<HashMap<String, sparql::PartialAllowList>>>,
@@ -507,14 +497,13 @@ impl Drop for WriteSequenceGuard<'_> {
     }
 }
 
-impl OxigraphCatalogCache {
-    /// Wrap an in-memory Oxigraph store. Useful for tests, and for any
+impl OxdbCatalogCache {
+    /// Wrap an in-memory store. Useful for tests, and for any
     /// caller that wants the real RDF/SPARQL machinery without
     /// persistence.
     pub fn in_memory() -> StoreResult<Self> {
-        let store = GraphStore::in_memory()?;
         Ok(Self {
-            store,
+            store: Arc::new(Store::new()),
             write_sequence: Arc::new(AtomicU64::new(0)),
             allow_lists: Arc::default(),
             partial_allow_lists: Arc::default(),
@@ -552,7 +541,6 @@ impl OxigraphCatalogCache {
         let mut graphs: HashMap<NamedNode, GraphSnapshot> = HashMap::new();
         for (count, quad) in self
             .store
-            .inner()
             .quads_for_pattern(None, None, None, graph.map(|g| g.into()))
             .enumerate()
         {
@@ -681,7 +669,7 @@ pub(super) struct GraphWrite {
     quads: Vec<Quad>,
 }
 
-impl OxigraphCatalogCache {
+impl OxdbCatalogCache {
     /// [`CatalogCache::query`], as the synchronous call it really is:
     /// decoding a large store takes a while, so async callers should run
     /// this on a blocking thread rather than await `query` on a worker.
@@ -741,7 +729,7 @@ impl OxigraphCatalogCache {
 }
 
 #[async_trait]
-impl CatalogCache for OxigraphCatalogCache {
+impl CatalogCache for OxdbCatalogCache {
     async fn upsert(&self, catalog: Catalog) -> StoreResult<()> {
         // Encoding and committing a large catalog is CPU and disk work, so
         // it runs on the blocking pool and the calling task stays free to
@@ -762,7 +750,7 @@ impl CatalogCache for OxigraphCatalogCache {
     }
 }
 
-impl OxigraphCatalogCache {
+impl OxdbCatalogCache {
     /// Synchronous body of [`CatalogCache::upsert`]: encode `catalog` and
     /// replace the node's graph in one transaction. Blocks the calling
     /// thread, so async callers go through `upsert`.
@@ -776,10 +764,12 @@ impl OxigraphCatalogCache {
         // the old graph is removed and the new one written in a single
         // transaction, so a reader sees one catalog or the other, never
         // a partly written one.
-        let mut transaction = self.store.inner().start_transaction()?;
+        let mut transaction = self.store.start_transaction()?;
         let _writing = WriteSequenceGuard::begin(&self.write_sequence);
         transaction.remove_named_graph(&graph.name)?;
-        transaction.extend(&graph.quads);
+        for quad in &graph.quads {
+            transaction.insert(quad)?;
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -789,9 +779,9 @@ impl OxigraphCatalogCache {
         let graph = node_iri(node);
         // Checked and removed in one transaction, so a concurrent upsert
         // lands wholly before or wholly after the delete.
-        let mut transaction = self.store.inner().start_transaction()?;
+        let mut transaction = self.store.start_transaction()?;
         let existed = transaction
-            .quads_for_pattern(None, None, None, Some(graph.as_ref().into()))
+            .quads_for_pattern(None, None, None, Some(graph.as_ref().into()))?
             .next()
             .transpose()?
             .is_some();

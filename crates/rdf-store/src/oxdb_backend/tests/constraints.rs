@@ -36,7 +36,7 @@ fn leaf() -> Constraint {
     Constraint::atomic("odrl:spatial", "eq", "https://example.org/place/eu")
 }
 
-async fn round_trip(cache: &OxigraphCatalogCache, catalog: &Catalog) -> Catalog {
+async fn round_trip(cache: &OxdbCatalogCache, catalog: &Catalog) -> Catalog {
     cache.upsert(catalog.clone()).await.unwrap();
     let mut read = cache
         .query(CatalogQuery::for_node(catalog.origin_node.clone()))
@@ -102,7 +102,6 @@ async fn an_upsert_with_a_constraint_past_the_depth_bound_is_refused() {
     assert_eq!(read, vec![previous], "the previous catalog stays as it was");
     let deepest_written = cache
         .store
-        .inner()
         .quads_for_pattern(None, None, None, None)
         .map(|quad| {
             quad.unwrap()
@@ -119,8 +118,8 @@ async fn an_upsert_with_a_constraint_past_the_depth_bound_is_refused() {
 
 /// Remove every `fcns:logicalOperator` quad, as in a graph written by
 /// hand or by another producer.
-fn strip_logical_operators(cache: &OxigraphCatalogCache) {
-    let store = cache.store.inner();
+fn strip_logical_operators(cache: &OxdbCatalogCache) {
+    let store = &cache.store;
     let marker = logical_operator_pred();
     let quads: Vec<Quad> = store
         .quads_for_pattern(None, Some(marker.as_ref()), None, None)
@@ -156,7 +155,7 @@ async fn a_marker_that_disagrees_with_the_links_is_an_error() {
     let cache = cache();
     let catalog = catalog_with_constraint("node-odd", Constraint::and(vec![leaf()]));
     cache.upsert(catalog).await.unwrap();
-    let store = cache.store.inner();
+    let store = &cache.store;
     let marker = logical_operator_pred();
     let quad = store
         .quads_for_pattern(None, Some(marker.as_ref()), None, None)
@@ -192,7 +191,7 @@ async fn an_undecodable_catalog_is_left_out_of_reading_all_catalogs() {
     let broken = catalog_with_constraint("node-broken", Constraint::and(vec![leaf()]));
     cache.upsert(broken).await.unwrap();
     strip_logical_operators(&cache);
-    let store = cache.store.inner();
+    let store = &cache.store;
     // Leave the group with neither a marker nor any child link.
     let links: Vec<Quad> = store
         .quads_for_pattern(None, Some(odrl_and_pred().as_ref()), None, None)

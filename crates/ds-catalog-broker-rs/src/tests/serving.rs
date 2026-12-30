@@ -8,7 +8,7 @@ fn settings(ttl: &str) -> config::BrokerSettings {
     config::BrokerSettings::from_turtle(format!("{prefix}{ttl}").as_bytes(), None, "test").unwrap()
 }
 
-/// With no participant, `main` serves an empty Oxigraph store, `/sparql`
+/// With no participant, `main` serves an empty store, `/sparql`
 /// included, and starts no crawler.
 #[tokio::test]
 async fn no_participant_serves_an_empty_store_with_sparql() {

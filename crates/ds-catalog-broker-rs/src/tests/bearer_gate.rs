@@ -42,7 +42,7 @@ pub(super) async fn oauth2_catalog_state(
 }
 
 /// Same idea as `oauth2_catalog_state`, but built on `test_state()`
-/// (a real Oxigraph backend, one seeded participant) so `/sparql` has
+/// (a real store, one seeded participant) so `/sparql` has
 /// something real to answer once a valid token clears the gate.
 pub(super) async fn oauth2_sparql_state(
     configure: impl FnOnce(&mut OAuth2Config),

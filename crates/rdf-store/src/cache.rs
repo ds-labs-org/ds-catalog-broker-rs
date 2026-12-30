@@ -17,7 +17,7 @@ pub type StoreResult<T> = Result<T, StoreError>;
 ///
 /// Deliberately minimal - a from-scratch analogue of EDC's `QuerySpec`,
 /// sized to what the routes need. Richer queries go through SPARQL
-/// (`OxigraphCatalogCache::sparql_query_json`), not through this type.
+/// (`OxdbCatalogCache::sparql_query_json`), not through this type.
 #[derive(Debug, Clone, Default)]
 pub struct CatalogQuery {
     pub origin_node: Option<NodeId>,
@@ -50,7 +50,7 @@ impl CatalogQuery {
 /// before the write or as it is after it, never a partly written one.
 ///
 /// An implementation does blocking storage work off the calling task (the
-/// Oxigraph backend writes on Tokio's blocking pool), so awaiting a write
+/// store backend writes on Tokio's blocking pool), so awaiting a write
 /// does not hold up other tasks on the same worker.
 #[async_trait]
 pub trait CatalogCache: Send + Sync {

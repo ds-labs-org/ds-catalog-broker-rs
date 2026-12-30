@@ -31,11 +31,11 @@ pub(super) fn dataset_iri(node_base: &str, dataset_id: &str) -> NamedNode {
 
 /// The stable resource IRI a harvested dataset is stored under in this
 /// store's semantic cache - the exact string a `?x a dcat:Dataset`
-/// SPARQL binding for that dataset resolves to (see the `oxigraph_backend`
+/// SPARQL binding for that dataset resolves to (see the `oxdb_backend`
 /// module doc, "Resource IRIs"). Exposed publicly (unlike the private
 /// [`dataset_iri`] this wraps) so a caller layering per-caller ODRL
 /// policy filtering on top of
-/// [`OxigraphCatalogCache::sparql_query_json_restricted`] (gap analysis
+/// [`OxdbCatalogCache::sparql_query_json_restricted`] (gap analysis
 /// §3.4's SPARQL surface, in `ds-catalog-broker-rs`) can compute the
 /// same allow-list of visible dataset IRIs this store itself would
 /// produce, from the same
@@ -62,7 +62,7 @@ pub(super) fn service_iri(node_base: &str, service_id: &str) -> NamedNode {
 
 /// The stable resource IRI a harvested data service is stored under -
 /// the service counterpart of [`dataset_resource_iri`], for building
-/// the allow-list [`OxigraphCatalogCache::sparql_query_json_restricted`]
+/// the allow-list [`OxdbCatalogCache::sparql_query_json_restricted`]
 /// takes.
 pub fn service_resource_iri(node: &NodeId, service_id: &str) -> String {
     service_iri(&node_base(node), service_id).into_string()

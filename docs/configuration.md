@@ -1,8 +1,8 @@
 # Configuration
 
-The broker reads its runtime configuration from one Turtle file, through the
-vendored [`contreforts-config`](../vendor/contreforts-config) crate's
-`ConfigStore`. No setting is read from environment variables.
+The broker reads its runtime configuration from a store of the vendored
+[`contreforts-config`](../vendor/contreforts-config) crate, or from one Turtle
+file. No setting is read from environment variables.
 
 ## Where the file lives
 
@@ -10,14 +10,20 @@ vendored [`contreforts-config`](../vendor/contreforts-config) crate's
 
 | Value | Read as |
 |---|---|
-| `/etc/broker` or `file:///etc/broker` (a directory) | A `contreforts-config` datadir: `<dir>/config_graph.ttl` is read. |
+| `/etc/broker` or `file:///etc/broker` (a directory) | A `contreforts-config` datadir: its store (`<dir>/store`) is read, or `<dir>/config_graph.ttl` if there is no store yet. |
 | `/etc/broker/broker.ttl` or `file:///etc/broker/broker.ttl` (a file) | That Turtle document. |
 | `https://config.example.org/broker.ttl` | A Turtle document fetched once at startup with `Accept: text/turtle`. Relative IRIs in it resolve against the URL. Plain `http://` is accepted only to a loopback address such as `127.0.0.1` or `[::1]` (not `localhost`, which is only as local as the resolver makes it): the config decides where the crawler sends its credential, so it must not be open to tampering in transit. Redirects are followed only to locations that pass the same rule, and a plain-http fetch ignores proxy settings. |
 
-The broker never writes to its configuration. A datadir is read directly,
-not through `ConfigStore::open`, so a missing directory is not created and a
-corrupt `config_graph.ttl` is not repaired from its `.bak.N` backups; both
-stop the broker instead.
+The broker never changes its settings. Of a datadir, it reads:
+
+- **the store, if there is one.** `config_graph.ttl` then no longer counts.
+  The broker opens the store at startup, reads it and closes it. One program
+  at a time can have a store open, so the broker stops with an error if
+  another one has it. Opening it needs write access to the directory. The
+  broker has no key for encrypted secrets.
+- **otherwise `config_graph.ttl`,** as a plain Turtle file. No store is made
+  from it, a missing directory is not created, and a corrupt file is not
+  repaired; both stop the broker instead.
 
 Any other URL scheme, a `file://` URL with a host, a path that can't be
 read, a non-2xx HTTP answer, or Turtle that doesn't parse stops the broker
@@ -28,7 +34,7 @@ reqwest does by default.
 With `CONFIG_STORE_PATH` unset, the location is `contreforts-config`'s
 per-user default, `<os-data-dir>/config_store` (for example
 `~/.local/share/config_store` on Linux). It is used only when it already
-holds a `config_graph.ttl`. Otherwise the broker starts with every setting
+holds a store or a `config_graph.ttl`. Otherwise the broker starts with every setting
 at its default and does not create the directory.
 
 Whichever form you use, the document's triples are read as the config

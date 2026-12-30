@@ -1,7 +1,7 @@
 // --- `sparql_query_json` (gap analysis §3.3) --------------------------
 
 use super::*;
-use crate::oxigraph_backend::sparql::{SEQUENCE_INDEX_IRI, owning_resource_iri};
+use crate::oxdb_backend::sparql::{SEQUENCE_INDEX_IRI, owning_resource_iri};
 
 /// A plain `SELECT` with no `GRAPH`/`FROM` clause at all must still
 /// find data crawled from two *different* origin nodes (two
@@ -744,8 +744,7 @@ fn policy_filtered_query_stops_waiting_when_cancelled() {
 
 /// Installs `hook` for the rest of the test's evaluations on this thread.
 fn install_lookup_hook(hook: impl FnMut() -> Option<StorageError> + 'static) {
-    crate::oxigraph_backend::sparql::LOOKUP_HOOK
-        .with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+    crate::oxdb_backend::sparql::LOOKUP_HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
 /// A query that cancellation cannot interrupt is not run again because a
@@ -817,12 +816,12 @@ fn policy_filtered_query_reports_a_storage_failure_during_evaluation_as_a_store_
 fn evaluation_error_maps_a_dataset_storage_error_to_a_store_error() {
     let err = QueryEvaluationError::Dataset(Box::new(std::io::Error::other("disk gone")));
     assert!(matches!(
-        crate::oxigraph_backend::sparql::evaluation_error(err),
+        crate::oxdb_backend::sparql::evaluation_error(err),
         SparqlError::Store(_)
     ));
     let err = QueryEvaluationError::UnboundService;
     assert!(matches!(
-        crate::oxigraph_backend::sparql::evaluation_error(err),
+        crate::oxdb_backend::sparql::evaluation_error(err),
         SparqlError::Evaluation(_)
     ));
 }
@@ -941,7 +940,7 @@ fn policy_filtered_query_rebuilds_the_allow_list_after_a_write() {
     cache
         .store_catalog(visibility_catalog("public", "title-v1"))
         .unwrap();
-    let run = |cache: &OxigraphCatalogCache| {
+    let run = |cache: &OxdbCatalogCache| {
         binding_values(
             &cache
                 .sparql_query_json_policy_filtered(
@@ -1242,7 +1241,7 @@ fn policy_filtered_query_resumes_a_catalog_cancelled_mid_decision() {
 }
 
 /// Runs one filtered query for `key`, so the allow-list is cached under it.
-fn query_as(cache: &OxigraphCatalogCache, key: &str) {
+fn query_as(cache: &OxdbCatalogCache, key: &str) {
     cache
         .sparql_query_json_policy_filtered(TITLES, key, public_only, &SparqlLimits::default())
         .unwrap();

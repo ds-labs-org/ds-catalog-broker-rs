@@ -677,6 +677,41 @@ fn parse_catalog_response(value: &Value, participant: &ParticipantEntry) -> Cata
     catalog
 }
 
+/// Reads a catalog that the caller fetched itself, such as the one of a data plane that answers with
+/// its own credentials. Same reading as for a crawled participant; `origin` names it in the store.
+pub fn parse_catalog(origin: &str, value: &Value) -> Catalog {
+    let id = value.get("@id").and_then(Value::as_str);
+    let id = id.map_or_else(|| format!("urn:contreforts:catalog:{origin}"), Into::into);
+    let mut catalog = Catalog::new(id, NodeId::new(origin));
+    collect_datasets_and_services(value, &mut catalog, &mut SeenIds::default());
+    catalog
+}
+
+/// The property that keeps the description of a dataset's operations: the text of an OpenAPI document,
+/// from the `gx:formalDescription` of the service that the dataset is in relation with.
+pub const FORMAL_DESCRIPTION: &str = "formalDescription";
+
+/// The values of `name` in a JSON-LD node: bare, with one of the prefixes in use, or as a full IRI.
+fn spelled<'a>(node: &'a Value, prefixes: &[&str], name: &str) -> Vec<&'a Value> {
+    let with_prefix = prefixes.iter().map(|p| format!("{p}{name}"));
+    with_prefix
+        .chain([name.to_owned()])
+        .flat_map(|key| one_or_many(node.get(key.as_str())))
+        .collect()
+}
+
+const DCTERMS: [&str; 3] = ["http://purl.org/dc/terms/", "dct:", "dcterms:"];
+const DCAT: [&str; 2] = ["http://www.w3.org/ns/dcat#", "dcat:"];
+const GAIA_X: [&str; 2] = ["https://w3id.org/gaia-x/2511#", "gx:"];
+
+fn formal_description(dataset: &Value) -> Option<String> {
+    let services = spelled(dataset, &DCTERMS, "relation").into_iter();
+    services
+        .flat_map(|service| spelled(service, &DCAT, "endpointDescription"))
+        .flat_map(|description| spelled(description, &GAIA_X, "formalDescription"))
+        .find_map(json_ld_scalar)
+}
+
 /// Ids already collected from one response, across all nesting levels.
 /// Sets keep the dedup linear; scanning the `Catalog` vectors per entry
 /// is quadratic on a large hostile body.
@@ -753,6 +788,18 @@ fn collect_datasets_and_services(value: &Value, catalog: &mut Catalog, seen: &mu
                     dataset
                         .properties
                         .insert(key.to_string(), value.to_string());
+                }
+            }
+
+            let identifier = spelled(dataset_value, &DCTERMS, "identifier");
+            let identifier = identifier.into_iter().find_map(json_ld_scalar);
+            let described = [
+                ("identifier", identifier),
+                (FORMAL_DESCRIPTION, formal_description(dataset_value)),
+            ];
+            for (key, value) in described {
+                if let Some(value) = value {
+                    dataset.properties.insert(key.to_owned(), value);
                 }
             }
 
@@ -1268,7 +1315,7 @@ mod tests {
     use super::*;
     use axum::response::IntoResponse;
     use rdf_store::CatalogQuery;
-    use rdf_store::oxigraph_backend::OxigraphCatalogCache;
+    use rdf_store::oxdb_backend::OxdbCatalogCache;
     use serde_json::json;
 
     fn participant(id: &str) -> ParticipantEntry {
@@ -1317,6 +1364,41 @@ mod tests {
             "participantId": "CONNECTOR_UNDER_TEST",
             "@context": ["https://w3id.org/dspace/2025/1/context.jsonld", "https://w3id.org/edc/dspace/v0.0.1"]
         })
+    }
+
+    /// What a contreforts data plane says of an asset, in full IRIs as a control plane has them or
+    /// in short terms.
+    #[test]
+    fn the_operations_of_a_service_asset_are_kept() {
+        let long = serde_json::json!({
+            "@id": "urn:asset:1", "identifier": "room", "title": "Support",
+            "http://purl.org/dc/terms/relation": {
+                "@type": "http://www.w3.org/ns/dcat#DataService",
+                "http://www.w3.org/ns/dcat#endpointDescription": {
+                    "https://w3id.org/gaia-x/2511#formalDescription": "{\"openapi\":\"3.1.0\"}",
+                },
+            },
+        });
+        let short = serde_json::json!({
+            "@id": "urn:asset:2", "dct:identifier": { "@value": "other" },
+            "relation": [{ "@id": "urn:elsewhere" }, {
+                "endpointDescription": [{ "gx:formalDescription": { "@value": "{}" } }],
+            }],
+        });
+        let bare = serde_json::json!({ "@id": "urn:asset:3", "relation": "urn:elsewhere" });
+        let body = serde_json::json!({ "@id": "urn:c", "dataset": [long, short, bare] });
+        let catalog = parse_catalog("plane", &body);
+        assert_eq!(catalog.origin_node, NodeId::new("plane"));
+        let of = |i: usize, key: &str| {
+            let properties = &catalog.datasets[i].properties;
+            properties.get(key).map(String::as_str)
+        };
+        assert_eq!(of(0, "title"), Some("Support"));
+        assert_eq!(of(0, "identifier"), Some("room"));
+        assert_eq!(of(0, FORMAL_DESCRIPTION), Some("{\"openapi\":\"3.1.0\"}"));
+        assert_eq!(of(1, "identifier"), Some("other"));
+        assert_eq!(of(1, FORMAL_DESCRIPTION), Some("{}"));
+        assert!(catalog.datasets[2].properties.is_empty());
     }
 
     /// The declared `participantId` is only compared with a configured
@@ -1958,7 +2040,7 @@ mod tests {
         // is guaranteed to fail at the transport level without needing a
         // real server.
         let participants = vec![participant("unreachable-participant")];
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
         let http = reqwest::Client::new();
 
         let summary = crawl_once(&http, &participants, None, &cache, &CrawlLimits::default()).await;
@@ -2118,7 +2200,7 @@ mod tests {
 
         let participants = vec![oid4vp_participant];
         let http = reqwest::Client::new();
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(
             &http,
@@ -2164,7 +2246,7 @@ mod tests {
 
         let participants = vec![oid4vp_participant];
         let http = reqwest::Client::new();
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(
             &http,
@@ -2248,7 +2330,7 @@ mod tests {
             concurrency: 3,
             ..CrawlLimits::default()
         };
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(
             &reqwest::Client::new(),
@@ -2280,7 +2362,7 @@ mod tests {
             participant_timeout: Duration::from_millis(200),
             ..CrawlLimits::default()
         };
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let started = std::time::Instant::now();
         let summary = crawl_once(
@@ -2308,7 +2390,7 @@ mod tests {
         let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut entry = participant("flaky");
         entry.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let limits = CrawlLimits {
             max_catalog_age: Duration::from_millis(300),
             ..CrawlLimits::default()
@@ -2361,7 +2443,7 @@ mod tests {
         ok.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
         let mut down = participant("down");
         down.catalog_request_url = "http://127.0.0.1:1/dsp/catalog/request".to_string();
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![ok, down],
@@ -2404,7 +2486,7 @@ mod tests {
         let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut entry = participant("flaky");
         entry.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![entry],
@@ -2430,7 +2512,7 @@ mod tests {
         slow.catalog_request_url = slow_url;
         let shutdown = CancellationToken::new();
         let scheduler = spawn_scheduler(
-            Arc::new(OxigraphCatalogCache::in_memory().unwrap()),
+            Arc::new(OxdbCatalogCache::in_memory().unwrap()),
             ParticipantsConfig::new(300, vec![slow], None).unwrap(),
             reqwest::Client::new(),
             None,
@@ -2470,7 +2552,7 @@ mod tests {
         slow.catalog_request_url = slow_url;
         let mut fast = participant("fast");
         fast.catalog_request_url = fast_url;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![slow, fast],
@@ -2501,7 +2583,7 @@ mod tests {
             p.catalog_request_url = if id == "slow" { &slow_url } else { &fast_url }.clone();
             participants.push(p);
         }
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
         let limits = CrawlLimits {
             concurrency: 2,
             ..CrawlLimits::default()
@@ -2534,7 +2616,7 @@ mod tests {
         slow.catalog_request_url = slow_url;
         let mut fast = participant("fast");
         fast.catalog_request_url = fast_url;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![slow, fast],
@@ -2555,7 +2637,7 @@ mod tests {
 
     /// A cache whose `delete` fails until `allow` is set.
     struct FailingDelete {
-        inner: OxigraphCatalogCache,
+        inner: OxdbCatalogCache,
         allow: std::sync::atomic::AtomicBool,
     }
 
@@ -2582,7 +2664,7 @@ mod tests {
         let mut entry = participant("flaky");
         entry.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
         let cache = Arc::new(FailingDelete {
-            inner: OxigraphCatalogCache::in_memory().unwrap(),
+            inner: OxdbCatalogCache::in_memory().unwrap(),
             allow: std::sync::atomic::AtomicBool::new(false),
         });
         let mut harvester = Harvester::new(
@@ -3199,7 +3281,7 @@ mod tests {
             max_response_bytes: 4 * 1024,
             ..CrawlLimits::default()
         };
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(&reqwest::Client::new(), &[entry], None, &cache, &limits).await;
 

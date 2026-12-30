@@ -71,7 +71,7 @@
   <!-- semantic cache box -->
   <rect class="cache" x="64" y="230" width="372" height="90" rx="6" />
   <text class="cachetext title" x="250" y="252" text-anchor="middle">Semantic cache — unified triple store</text>
-  <text class="cachetext sublabel" x="250" y="272" text-anchor="middle">rdf_store::oxigraph_backend, one graph per node</text>
+  <text class="cachetext sublabel" x="250" y="272" text-anchor="middle">rdf_store::oxdb_backend, one graph per node</text>
   <text class="cachetext caption" x="250" y="290" text-anchor="middle">(see semantic-cache-architecture.svg for internals)</text>
   <text class="cachetext caption" x="250" y="306" text-anchor="middle">target: real triples, not the current JSON-blob bridge</text>
 

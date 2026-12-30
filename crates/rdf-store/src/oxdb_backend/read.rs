@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl OxigraphCatalogCache {
+impl OxdbCatalogCache {
     /// Reconstruct the [`Catalog`] stored in `graph` for `node`, if any
     /// (`None` when the graph holds no `dcat:Catalog` resource at all -
     /// i.e. nothing has ever been upserted for this node).
@@ -274,7 +274,7 @@ impl OxigraphCatalogCache {
     /// predicate's linked children loaded
     /// recursively (sorted by their own `fcns:sequenceIndex`, the same
     /// ordering bookkeeping every other list in this store uses - see
-    /// the `oxigraph_backend` module doc's "Ordering" section) and re-wrapped in the
+    /// the `oxdb_backend` module doc's "Ordering" section) and re-wrapped in the
     /// matching combinator.
     pub(super) fn load_constraint(
         &self,

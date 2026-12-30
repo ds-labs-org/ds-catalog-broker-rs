@@ -31,10 +31,10 @@ pub(super) fn participant_catalog(node_id: &str, catalog_id: &str, dataset_id: &
 
 /// The real end-to-end path this gap analysis item asks for: two
 /// seeded origin nodes, a real SPARQL SELECT sent through the actual
-/// `GET /sparql` HTTP route (not `OxigraphCatalogCache::sparql_query_json`
+/// `GET /sparql` HTTP route (not `OxdbCatalogCache::sparql_query_json`
 /// called directly), and assertions on the real parsed
 /// `application/sparql-results+json` body - proving GET, the default
-/// whole-store scope, the real Oxigraph evaluator, and the real JSON
+/// whole-store scope, the real evaluator, and the real JSON
 /// serialization all actually work together through the router.
 #[tokio::test]
 async fn sparql_get_select_finds_datasets_from_both_seeded_participants() {
@@ -165,7 +165,7 @@ async fn sparql_get_ask_returns_true_over_http() {
 /// empty result, not 501.
 #[tokio::test]
 async fn sparql_is_served_from_the_state_cache_without_a_crawler() {
-    let store = rdf_store::oxigraph_backend::OxigraphCatalogCache::in_memory().unwrap();
+    let store = rdf_store::oxdb_backend::OxdbCatalogCache::in_memory().unwrap();
     let app = build_router(AppState::new(Arc::new(store)));
     let response = app
         .oneshot(

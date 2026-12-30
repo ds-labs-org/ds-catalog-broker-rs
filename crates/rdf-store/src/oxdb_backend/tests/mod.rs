@@ -5,8 +5,8 @@ fn sample_catalog(node: &str, id: &str) -> Catalog {
     Catalog::new(id, NodeId::new(node))
 }
 
-fn cache() -> OxigraphCatalogCache {
-    OxigraphCatalogCache::in_memory().unwrap()
+fn cache() -> OxdbCatalogCache {
+    OxdbCatalogCache::in_memory().unwrap()
 }
 
 /// A catalog exercising every field the domain model has: nested
@@ -508,16 +508,16 @@ async fn a_direct_quad_pattern_query_finds_a_distribution_format_by_its_real_dca
 }
 
 /// Same proof as above, but via a real SPARQL ASK through
-/// `contreforts_kg::QueryEngine` (the "SPARQL ASK" option gap
+/// the store itself (the "SPARQL ASK" option gap
 /// analysis §3.2 calls out), scoped to one named graph.
 #[tokio::test]
 async fn sparql_ask_finds_a_dataset_via_the_real_dcat_dataset_link() {
     let cache = cache();
     cache.upsert(rich_catalog()).await.unwrap();
 
-    let engine = contreforts_kg::QueryEngine::new(&cache.store);
-    let found = engine
-        .ask(&format!(
+    let found = cache
+        .store
+        .query(&format!(
             "PREFIX dcat: <{DCAT_NS}> ASK {{ GRAPH <{}> {{ \
                  ?catalog a dcat:Catalog ; dcat:dataset ?dataset . \
                  ?dataset a dcat:Dataset . \
@@ -529,7 +529,7 @@ async fn sparql_ask_finds_a_dataset_via_the_real_dcat_dataset_link() {
         ))
         .unwrap();
     assert!(
-        found,
+        matches!(found, QueryResults::Boolean(true)),
         "expected the real dcat:dataset/distribution/accessService chain to be queryable"
     );
 }
