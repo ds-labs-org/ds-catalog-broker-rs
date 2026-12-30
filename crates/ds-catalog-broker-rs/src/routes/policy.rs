@@ -21,7 +21,7 @@ use crate::{AppState, odrl_filter};
 /// action; actually transferring the underlying data stays entirely the
 /// connector's own, separate DSP contract-negotiation concern this broker
 /// never participates in.
-pub(crate) const CATALOG_VISIBILITY_ACTION: &str = "odrl:use";
+pub(crate) const CATALOG_VISIBILITY_ACTION: &str = odrl_filter::VISIBILITY_ACTION;
 
 /// Whether ODRL policy-based dataset filtering (gap analysis §3.4) should
 /// run at all for this request: always once an OAuth2 Bearer gate is

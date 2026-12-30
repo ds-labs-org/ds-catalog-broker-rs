@@ -805,6 +805,24 @@ pub fn dataset_is_visible(
     false
 }
 
+/// The action that decides whether a dataset is listed: ODRL's own "make use of this asset".
+pub const VISIBILITY_ACTION: &str = "odrl:use";
+
+/// Removes the datasets that the caller with these verified `claims` may not see, for a program that
+/// embeds the broker and has its own login. It always filters: whether it runs is not a setting here.
+pub fn keep_visible(
+    catalogs: &mut [catalog_core::Catalog],
+    claims: Option<&serde_json::Value>,
+    config: &PolicyFilterConfig,
+) {
+    let claims = jwt_claims_to_engine_claims(claims.unwrap_or(&serde_json::Value::Null));
+    let claims = with_context_claims(claims);
+    for catalog in catalogs {
+        let visible = |d: &Dataset| dataset_is_visible(d, &claims, VISIBILITY_ACTION, config);
+        catalog.datasets.retain(visible);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
