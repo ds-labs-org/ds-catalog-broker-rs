@@ -17,7 +17,7 @@ use edc_connector_client::types::properties::PropertyValue;
 use edc_federated_catalog_client::ListOfferBody;
 use edc_federated_catalog_client::models::FederatedCatalogOffer;
 use http_body_util::BodyExt;
-use rdf_store::oxigraph_backend::OxigraphCatalogCache;
+use rdf_store::oxdb_backend::OxdbCatalogCache;
 use rdf_store::{CatalogCache, CatalogQuery};
 use tower::ServiceExt;
 
@@ -51,7 +51,7 @@ use policy::{catalog_with_open_and_gated_datasets, eu_resident_claims};
 use sparql::participant_catalog;
 
 fn test_state() -> AppState {
-    AppState::new(Arc::new(OxigraphCatalogCache::in_memory().unwrap()))
+    AppState::new(Arc::new(OxdbCatalogCache::in_memory().unwrap()))
 }
 
 #[test]

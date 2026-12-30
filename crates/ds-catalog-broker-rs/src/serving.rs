@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dcp_core::HolderIdentity;
-use rdf_store::oxigraph_backend::OxigraphCatalogCache;
+use rdf_store::oxdb_backend::OxdbCatalogCache;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::BrokerSettings;
@@ -13,9 +13,9 @@ use crate::crawl_limits_from_settings;
 
 /// What `main` serves from.
 pub struct Serving {
-    /// The in-memory Oxigraph store behind every route. Empty until a crawl
+    /// The in-memory store behind every route. Empty until a crawl
     /// writes to it, and forever empty with no participant.
-    pub cache: Arc<OxigraphCatalogCache>,
+    pub cache: Arc<OxdbCatalogCache>,
     /// The crawler's holder identity, when the config has a `broker:holder`
     /// and at least one participant.
     pub holder: Option<Arc<HolderIdentity>>,
@@ -30,7 +30,7 @@ pub struct Serving {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServingError {
-    #[error("failed to open the in-memory Oxigraph store: {0}")]
+    #[error("failed to open the in-memory store: {0}")]
     Store(#[from] rdf_store::StoreError),
     #[error("failed to load the holder credential: {0}")]
     Holder(#[from] crawler::ConfigError),
@@ -44,7 +44,7 @@ pub fn start(
     http: &reqwest::Client,
     shutdown: CancellationToken,
 ) -> Result<Serving, ServingError> {
-    let cache = Arc::new(OxigraphCatalogCache::in_memory()?);
+    let cache = Arc::new(OxdbCatalogCache::in_memory()?);
     let Some(config) = settings.crawler().cloned() else {
         tracing::info!("no broker:participant configured; the catalog stays empty");
         return Ok(Serving {

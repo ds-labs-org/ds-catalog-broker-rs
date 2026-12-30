@@ -1268,7 +1268,7 @@ mod tests {
     use super::*;
     use axum::response::IntoResponse;
     use rdf_store::CatalogQuery;
-    use rdf_store::oxigraph_backend::OxigraphCatalogCache;
+    use rdf_store::oxdb_backend::OxdbCatalogCache;
     use serde_json::json;
 
     fn participant(id: &str) -> ParticipantEntry {
@@ -1958,7 +1958,7 @@ mod tests {
         // is guaranteed to fail at the transport level without needing a
         // real server.
         let participants = vec![participant("unreachable-participant")];
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
         let http = reqwest::Client::new();
 
         let summary = crawl_once(&http, &participants, None, &cache, &CrawlLimits::default()).await;
@@ -2118,7 +2118,7 @@ mod tests {
 
         let participants = vec![oid4vp_participant];
         let http = reqwest::Client::new();
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(
             &http,
@@ -2164,7 +2164,7 @@ mod tests {
 
         let participants = vec![oid4vp_participant];
         let http = reqwest::Client::new();
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(
             &http,
@@ -2248,7 +2248,7 @@ mod tests {
             concurrency: 3,
             ..CrawlLimits::default()
         };
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(
             &reqwest::Client::new(),
@@ -2280,7 +2280,7 @@ mod tests {
             participant_timeout: Duration::from_millis(200),
             ..CrawlLimits::default()
         };
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let started = std::time::Instant::now();
         let summary = crawl_once(
@@ -2308,7 +2308,7 @@ mod tests {
         let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut entry = participant("flaky");
         entry.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let limits = CrawlLimits {
             max_catalog_age: Duration::from_millis(300),
             ..CrawlLimits::default()
@@ -2361,7 +2361,7 @@ mod tests {
         ok.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
         let mut down = participant("down");
         down.catalog_request_url = "http://127.0.0.1:1/dsp/catalog/request".to_string();
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![ok, down],
@@ -2404,7 +2404,7 @@ mod tests {
         let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut entry = participant("flaky");
         entry.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![entry],
@@ -2430,7 +2430,7 @@ mod tests {
         slow.catalog_request_url = slow_url;
         let shutdown = CancellationToken::new();
         let scheduler = spawn_scheduler(
-            Arc::new(OxigraphCatalogCache::in_memory().unwrap()),
+            Arc::new(OxdbCatalogCache::in_memory().unwrap()),
             ParticipantsConfig::new(300, vec![slow], None).unwrap(),
             reqwest::Client::new(),
             None,
@@ -2470,7 +2470,7 @@ mod tests {
         slow.catalog_request_url = slow_url;
         let mut fast = participant("fast");
         fast.catalog_request_url = fast_url;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![slow, fast],
@@ -2501,7 +2501,7 @@ mod tests {
             p.catalog_request_url = if id == "slow" { &slow_url } else { &fast_url }.clone();
             participants.push(p);
         }
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
         let limits = CrawlLimits {
             concurrency: 2,
             ..CrawlLimits::default()
@@ -2534,7 +2534,7 @@ mod tests {
         slow.catalog_request_url = slow_url;
         let mut fast = participant("fast");
         fast.catalog_request_url = fast_url;
-        let cache: Arc<dyn CatalogCache> = Arc::new(OxigraphCatalogCache::in_memory().unwrap());
+        let cache: Arc<dyn CatalogCache> = Arc::new(OxdbCatalogCache::in_memory().unwrap());
         let mut harvester = Harvester::new(
             cache,
             vec![slow, fast],
@@ -2555,7 +2555,7 @@ mod tests {
 
     /// A cache whose `delete` fails until `allow` is set.
     struct FailingDelete {
-        inner: OxigraphCatalogCache,
+        inner: OxdbCatalogCache,
         allow: std::sync::atomic::AtomicBool,
     }
 
@@ -2582,7 +2582,7 @@ mod tests {
         let mut entry = participant("flaky");
         entry.catalog_request_url = spawn_switchable_catalog_server(up.clone()).await;
         let cache = Arc::new(FailingDelete {
-            inner: OxigraphCatalogCache::in_memory().unwrap(),
+            inner: OxdbCatalogCache::in_memory().unwrap(),
             allow: std::sync::atomic::AtomicBool::new(false),
         });
         let mut harvester = Harvester::new(
@@ -3199,7 +3199,7 @@ mod tests {
             max_response_bytes: 4 * 1024,
             ..CrawlLimits::default()
         };
-        let cache = OxigraphCatalogCache::in_memory().unwrap();
+        let cache = OxdbCatalogCache::in_memory().unwrap();
 
         let summary = crawl_once(&reqwest::Client::new(), &[entry], None, &cache, &limits).await;
 

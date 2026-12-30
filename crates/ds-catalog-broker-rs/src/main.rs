@@ -71,7 +71,7 @@ async fn main() {
         "oauth2 bearer gating configuration resolved (oauth2JwksUri unset means both /catalog and /sparql stay unauthenticated)"
     );
 
-    // One serving mode (see `serving`): an in-memory Oxigraph store backs
+    // One serving mode (see `serving`): an in-memory store backs
     // `GET /catalog`, the management API and `/sparql`; the crawler fills it
     // when the config lists participants. An unreadable holder credential
     // stops the broker on boot, like any other bad crawler config.

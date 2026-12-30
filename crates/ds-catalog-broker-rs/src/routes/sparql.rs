@@ -10,9 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
 };
-use rdf_store::oxigraph_backend::{
-    CancellationToken, OxigraphCatalogCache, SparqlError, SparqlLimits,
-};
+use rdf_store::oxdb_backend::{CancellationToken, OxdbCatalogCache, SparqlError, SparqlLimits};
 use serde::Deserialize;
 
 use super::auth::check_oauth2_bearer;
@@ -93,7 +91,7 @@ pub(super) fn accepts_sparql_results_json(headers: &HeaderMap) -> bool {
 }
 
 /// Shared `GET`/`POST /sparql` handling - see `build_router`'s doc
-/// comment for why both exist, and `rdf_store::oxigraph_backend`'s
+/// comment for why both exist, and `rdf_store::oxdb_backend`'s
 /// `sparql_query_json` for the actual evaluation this delegates to
 /// (read-only by construction, whole-store-by-default, real
 /// `application/sparql-results+json` output).
@@ -105,7 +103,7 @@ pub(super) fn accepts_sparql_results_json(headers: &HeaderMap) -> bool {
 /// - ODRL policy-based filtering (gap analysis §3.4) runs next, whenever
 ///   [`should_filter_by_policy`] says it should: the query is evaluated
 ///   over only the datasets and data services the caller may see
-///   (`OxigraphCatalogCache::sparql_query_json_policy_filtered`, allow-list
+///   (`OxdbCatalogCache::sparql_query_json_policy_filtered`, allow-list
 ///   from [`visible_resource_iris`], the same per-dataset decision
 ///   `filter_catalogs_by_policy` makes for `GET /catalog`/the management
 ///   API). Hidden data is absent from what the query reads, so every
@@ -174,7 +172,7 @@ pub(super) async fn sparql_route(
 
     // A query that does not even parse is the caller's error, answered
     // before it costs a slot or a store decode.
-    if let Err(err) = OxigraphCatalogCache::check_sparql(&query) {
+    if let Err(err) = OxdbCatalogCache::check_sparql(&query) {
         return (StatusCode::BAD_REQUEST, err.to_string()).into_response();
     }
 

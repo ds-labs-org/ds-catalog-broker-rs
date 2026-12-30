@@ -134,7 +134,7 @@ pub(super) fn service_is_visible(
 
 /// What the caller identified by `engine_claims` may see in one harvested
 /// `catalog`, as resource IRIs spelled exactly as
-/// `rdf_store::oxigraph_backend::dataset_resource_iri`/`service_resource_iri`
+/// `rdf_store::oxdb_backend::dataset_resource_iri`/`service_resource_iri`
 /// (and therefore a real SPARQL binding) would spell them. Visibility is
 /// the same per-dataset decision [`filter_catalogs_by_policy`] already
 /// makes for `GET /catalog`/the management API, for
@@ -143,7 +143,7 @@ pub(super) fn service_is_visible(
 /// Returns the visible datasets plus every data service a visible
 /// dataset's distribution uses, or that no dataset uses at all
 /// ([`service_is_visible`]). The union over every catalog is the
-/// allow-list `OxigraphCatalogCache::sparql_query_json_policy_filtered`
+/// allow-list `OxdbCatalogCache::sparql_query_json_policy_filtered`
 /// evaluates over.
 ///
 /// `cancelled` is checked before each dataset; once it returns true the
@@ -171,7 +171,7 @@ pub(super) fn visible_resource_iris(
         }
     }
     for dataset in &visible {
-        visible_resources.insert(rdf_store::oxigraph_backend::dataset_resource_iri(
+        visible_resources.insert(rdf_store::oxdb_backend::dataset_resource_iri(
             node,
             &dataset.id,
         ));
@@ -183,7 +183,7 @@ pub(super) fn visible_resource_iris(
             .data_services
             .iter()
             .filter(|service| service_is_visible(&service.id, &used_by_any, &used_by_visible))
-            .map(|service| rdf_store::oxigraph_backend::service_resource_iri(node, &service.id)),
+            .map(|service| rdf_store::oxdb_backend::service_resource_iri(node, &service.id)),
     );
     visible_resources
 }

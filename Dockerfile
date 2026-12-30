@@ -20,8 +20,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release -p ds-catalog-broker-rs --bin ds-catalog-broker-rs \
     && install -D target/release/ds-catalog-broker-rs /out/ds-catalog-broker-rs
 
-# glibc and libgcc only: TLS is rustls with built-in roots, and Oxigraph is
-# pure Rust here (no RocksDB). Runs as the image's unprivileged user.
+# glibc and libgcc only: TLS is rustls with built-in roots, and the RDF
+# store is pure Rust. Runs as the image's unprivileged user.
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /out/ds-catalog-broker-rs /usr/local/bin/ds-catalog-broker-rs
 ENV CONFIG_STORE_PATH=/etc/ds-catalog-broker/config.ttl

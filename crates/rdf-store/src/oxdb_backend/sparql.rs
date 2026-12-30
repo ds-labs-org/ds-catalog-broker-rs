@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// How many times [`OxigraphCatalogCache::sparql_query_json_policy_filtered`]
+/// How many times [`OxdbCatalogCache::sparql_query_json_policy_filtered`]
 /// runs a query before giving up because the store keeps changing.
 pub const POLICY_FILTERED_ATTEMPTS: usize = 5;
 
@@ -42,7 +42,7 @@ pub(super) struct CachedAllowList {
     visible: Arc<BTreeSet<String>>,
 }
 
-impl OxigraphCatalogCache {
+impl OxdbCatalogCache {
     /// The cached allow-list for `key`, if it was built from the store
     /// state `write_sequence` and is younger than [`ALLOW_LIST_CACHE_TTL`].
     fn cached_allow_list(&self, key: &str, write_sequence: u64) -> Option<Arc<BTreeSet<String>>> {
@@ -184,10 +184,10 @@ impl OxigraphCatalogCache {
     ///
     /// ## Why this lives here, not on the `CatalogCache` trait
     ///
-    /// SPARQL evaluation is an Oxigraph-specific capability, and the
+    /// SPARQL evaluation is a capability of this store, and the
     /// `CatalogCache` trait is what the crawler writes through, so this is
-    /// an inherent method on [`OxigraphCatalogCache`] instead - the HTTP
-    /// layer holds the concrete `Arc<OxigraphCatalogCache>`.
+    /// an inherent method on [`OxdbCatalogCache`] instead - the HTTP
+    /// layer holds the concrete `Arc<OxdbCatalogCache>`.
     ///
     /// ## Why the whole store, not one named graph, by default
     ///
@@ -433,17 +433,43 @@ impl OxigraphCatalogCache {
         visible_resource_iris: Option<&BTreeSet<String>>,
         limits: &SparqlLimits,
     ) -> SparqlQueryResult<Vec<u8>> {
-        let prepared = Self::prepare_sparql(query, limits.cancellation.clone())?;
-        let results = match visible_resource_iris {
-            None => prepared.on_store(self.store.inner()).execute(),
-            Some(visible_resource_iris) => prepared
-                .on_queryable_dataset(VisibleDataset {
-                    store: self.store.inner(),
-                    visible_resource_iris,
-                })
-                .execute(),
+        let query = Self::parse_sparql(query)?;
+        let mut evaluator = QueryEvaluator::new();
+        if let Some(token) = &limits.cancellation {
+            evaluator = evaluator.with_cancellation_token(token.clone());
         }
-        .map_err(evaluation_error)?;
+        let mut prepared = evaluator.prepare(&query);
+        let every_graph = prepared.dataset().is_default_dataset();
+        let results = match visible_resource_iris {
+            None => {
+                let mut options = QueryOptions::new();
+                if every_graph {
+                    let mut dataset = QueryDatasetSpecification::new();
+                    dataset.set_default_graph_as_union();
+                    options = options.with_dataset(dataset);
+                }
+                if let Some(token) = &limits.cancellation {
+                    options = options.with_cancellation_token(token.clone());
+                }
+                self.store
+                    .query_parsed(&query, &options)
+                    .map_err(|err| match err {
+                        QueryError::Evaluation(err) => evaluation_error(err),
+                        err => SparqlError::Parse(err.to_string()),
+                    })?
+            }
+            Some(visible_resource_iris) => {
+                if every_graph {
+                    prepared.dataset_mut().set_default_graph_as_union();
+                }
+                prepared
+                    .execute(VisibleDataset {
+                        store: &self.store,
+                        visible_resource_iris,
+                    })
+                    .map_err(evaluation_error)?
+            }
+        };
         serialize_sparql_results(results, limits.max_rows)
     }
 
@@ -451,28 +477,15 @@ impl OxigraphCatalogCache {
     /// without evaluating it: [`SparqlError::Parse`] when it doesn't. Cheap
     /// enough to run before committing any evaluation resources.
     pub fn check_sparql(query: &str) -> SparqlQueryResult<()> {
-        Self::prepare_sparql(query, None).map(|_| ())
+        Self::parse_sparql(query).map(|_| ())
     }
 
     /// Parses `query` (Query grammar only - see "Why this is inherently
-    /// read-only" on [`Self::sparql_query_json`]) and defaults its
-    /// dataset to the union of every named graph.
-    pub(super) fn prepare_sparql(
-        query: &str,
-        cancellation: Option<CancellationToken>,
-    ) -> SparqlQueryResult<PreparedSparqlQuery> {
-        let mut evaluator = SparqlEvaluator::new();
-        if let Some(token) = cancellation {
-            evaluator = evaluator.with_cancellation_token(token);
-        }
-        let mut prepared = evaluator
+    /// read-only" on [`Self::sparql_query_json`]).
+    pub(super) fn parse_sparql(query: &str) -> SparqlQueryResult<Query> {
+        SparqlParser::new()
             .parse_query(query)
-            .map_err(|err| SparqlError::Parse(err.to_string()))?;
-
-        if prepared.dataset().is_default_dataset() {
-            prepared.dataset_mut().set_default_graph_as_union();
-        }
-        Ok(prepared)
+            .map_err(|err| SparqlError::Parse(err.to_string()))
     }
 }
 
@@ -562,7 +575,7 @@ pub(super) fn iri_is_visible(iri: &str, visible_resource_iris: &BTreeSet<String>
 }
 
 /// Whether a caller restricted to `visible_resource_iris` may see
-/// `quad` - see [`OxigraphCatalogCache::sparql_query_json_restricted`].
+/// `quad` - see [`OxdbCatalogCache::sparql_query_json_restricted`].
 pub(super) fn quad_is_visible(quad: &Quad, visible_resource_iris: &BTreeSet<String>) -> bool {
     if quad.predicate.as_str() == SEQUENCE_INDEX_IRI {
         return false;
@@ -585,7 +598,7 @@ pub(super) fn quad_is_visible(quad: &Quad, visible_resource_iris: &BTreeSet<Stri
 
 /// Whether `graph` holds a `dcat:Catalog` type quad.
 pub(super) fn graph_holds_a_catalog(
-    store: &oxigraph::store::Store,
+    store: &contreforts_oxdb::Store,
     graph: NamedOrBlankNodeRef<'_>,
 ) -> Result<bool, StorageError> {
     store
@@ -637,10 +650,10 @@ fn lookup_hook() -> Option<StorageError> {
 /// dataset oxigraph's SPARQL evaluator can query directly. Terms are
 /// passed through as plain [`Term`]s; `FROM`/`FROM NAMED` and the
 /// default-graph-as-union setting are applied by the evaluator on top
-/// of this view, exactly as for [`Store`](oxigraph::store::Store).
+/// of this view, exactly as for [`Store`](contreforts_oxdb::Store).
 #[derive(Clone, Copy)]
 pub(super) struct VisibleDataset<'a> {
-    store: &'a oxigraph::store::Store,
+    store: &'a contreforts_oxdb::Store,
     visible_resource_iris: &'a BTreeSet<String>,
 }
 

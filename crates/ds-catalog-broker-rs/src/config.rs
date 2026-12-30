@@ -9,7 +9,7 @@
 //! configuration path, since something has to say where the Turtle is - names it as one of:
 //!
 //! - **a plain path or a `file:///` URL to a directory**: a `contreforts-config` datadir, of
-//!   which only `<dir>/config_graph.ttl` is read;
+//!   which the store is read, or `<dir>/config_graph.ttl` if it has none yet;
 //! - **a plain path or a `file:///` URL to a file**: that Turtle document itself;
 //! - **an `https://` URL**: a Turtle document fetched once at startup. A non-2xx
 //!   answer is an error, not an empty config. Relative IRIs in it resolve against the URL.
@@ -51,15 +51,15 @@
 //! [`BrokerSettings::from_location`].
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use contreforts_config::{ConfigStore, ConfigStoreConfig, ConfigStoreError};
 use contreforts_core::namespaces::CONFIG_GRAPH;
+use contreforts_oxdb::Store;
+use contreforts_oxdb::io::{RdfFormat, RdfParser};
+use contreforts_oxdb::model::vocab::rdf;
+use contreforts_oxdb::model::{GraphName, GraphNameRef, NamedNode, NamedOrBlankNode, Term};
 use crawler::{CredentialProtocol, HolderConfig, ParticipantEntry, ParticipantsConfig};
-use oxigraph::io::{RdfFormat, RdfParser};
-use oxigraph::model::vocab::rdf;
-use oxigraph::model::{GraphName, GraphNameRef, NamedNode, NamedOrBlankNode, Term};
-use oxigraph::store::Store;
 use reqwest::Url;
 
 /// This broker's configuration vocabulary. Every [`Setting::property`] is a local name in it.
@@ -67,6 +67,8 @@ pub const BROKER_NS: &str = "https://catalog-broker.ds-labs.org/ontologies/confi
 
 /// The file a `contreforts-config` datadir keeps its config graph in.
 pub const CONFIG_GRAPH_FILE: &str = "config_graph.ttl";
+/// The store of a `contreforts-config` datadir.
+const CONFIG_STORE_DIR: &str = "store";
 
 /// `contreforts-config`'s own datadir override (private to that crate, so spelled again here).
 pub const CONFIG_STORE_PATH_ENV: &str = "CONFIG_STORE_PATH";
@@ -420,11 +422,16 @@ impl BrokerSettings {
         let location = match raw {
             Some(raw) => ConfigLocation::parse(&raw)?,
             None => match ConfigStoreConfig::per_user_default() {
-                Ok(path) if path.join(CONFIG_GRAPH_FILE).is_file() => ConfigLocation::Local(path),
+                Ok(path)
+                    if path.join(CONFIG_STORE_DIR).is_dir()
+                        || path.join(CONFIG_GRAPH_FILE).is_file() =>
+                {
+                    ConfigLocation::Local(path)
+                }
                 Ok(path) => {
                     tracing::info!(
                         path = %path.display(),
-                        "no config_graph.ttl in the default config store and \
+                        "nothing in the default config store and \
                          {CONFIG_STORE_PATH_ENV} is unset; using built-in defaults"
                     );
                     return Ok(Self::default());
@@ -450,14 +457,16 @@ impl BrokerSettings {
         Ok(settings)
     }
 
-    /// Read the config at `location`: `<dir>/config_graph.ttl` for a datadir, a local Turtle
-    /// file, or a remote Turtle document. Read-only in every case: a datadir is deliberately
-    /// *not* opened with [`ConfigStore::open`], which creates a missing directory and rewrites a
-    /// corrupt `config_graph.ttl` from its `.bak.N` backups. A missing or unparsable file is an
-    /// error instead.
+    /// Read the config at `location`: a datadir, a local Turtle file, or a remote Turtle
+    /// document. A datadir with a `store/` is opened with [`ConfigStore::open`]. Without one, its
+    /// `config_graph.ttl` is read as a Turtle file: opening it would import the file in a store
+    /// that nobody asked for. A missing or unparsable file is an error.
     pub async fn from_location(location: &ConfigLocation) -> Result<Self, BrokerConfigError> {
         match location {
             ConfigLocation::Local(path) => {
+                if path.join(CONFIG_STORE_DIR).is_dir() {
+                    return Self::from_datadir(path);
+                }
                 let file = if path.is_dir() {
                     path.join(CONFIG_GRAPH_FILE)
                 } else {
@@ -500,6 +509,12 @@ impl BrokerSettings {
         }
     }
 
+    /// Read the store of a `contreforts-config` datadir. It is closed again at once: one program
+    /// at a time can have it open.
+    fn from_datadir(path: &Path) -> Result<Self, BrokerConfigError> {
+        Self::from_store(&ConfigStore::open(path)?)
+    }
+
     /// Read a standalone Turtle document as the config graph.
     pub fn from_turtle(
         turtle: &[u8],
@@ -510,7 +525,7 @@ impl BrokerSettings {
             location: location.to_string(),
             reason,
         };
-        let store = Store::new().map_err(|err| parse(err.to_string()))?;
+        let store = Store::new();
         let graph = NamedNode::new(CONFIG_GRAPH).expect("CONFIG_GRAPH is a valid IRI");
         let mut parser = RdfParser::from_format(RdfFormat::Turtle)
             .with_default_graph(GraphName::NamedNode(graph));
@@ -520,7 +535,7 @@ impl BrokerSettings {
                 .map_err(|err| parse(err.to_string()))?;
         }
         store
-            .load_from_slice(parser, turtle)
+            .load_from_reader(parser, turtle)
             .map_err(|err| parse(err.to_string()))?;
         Self::from_graph(&store)
     }
@@ -531,8 +546,9 @@ impl BrokerSettings {
     }
 
     /// Read the `broker:BrokerConfig` resource, and the participants and holder it links to,
-    /// from `store`'s [`CONFIG_GRAPH`].
-    fn from_graph(store: &Store) -> Result<Self, BrokerConfigError> {
+    /// from `store`'s [`CONFIG_GRAPH`]. For a program that embeds the broker and has the
+    /// configuration open itself.
+    pub fn from_graph(store: &Store) -> Result<Self, BrokerConfigError> {
         let graph = ConfigGraph::new(store);
         graph.reject_unknown_classes()?;
         let mut configs = graph.subjects_of_type("BrokerConfig")?;
@@ -1181,6 +1197,8 @@ fn read_holder(
 
 #[cfg(test)]
 mod tests {
+    use contreforts_oxdb::model::{Literal, Quad};
+
     use super::*;
 
     fn store_with(ttl: &str) -> (tempfile::TempDir, ConfigStore) {
@@ -1755,9 +1773,48 @@ mod tests {
         }
     }
 
+    /// Once a datadir has a store, its Turtle file is only what the store was made from.
+    #[tokio::test]
+    async fn the_store_of_a_datadir_counts_and_not_the_turtle_it_came_from() {
+        let (dir, store) = store_with(ONE_SETTING);
+        let of = |addr: &str| {
+            Quad::new(
+                NamedNode::new("urn:broker").unwrap(),
+                broker_node("httpApiAddr"),
+                Literal::from(addr),
+                NamedNode::new(CONFIG_GRAPH).unwrap(),
+            )
+        };
+        store.inner().remove(&of("0.0.0.0:9000")).unwrap();
+        store.inner().insert(&of("0.0.0.0:9001")).unwrap();
+        let location = ConfigLocation::Local(dir.path().to_path_buf());
+
+        // Open in another program: said, and not replaced by the old file.
+        let used = BrokerSettings::from_location(&location).await;
+        assert!(matches!(used, Err(BrokerConfigError::Store(_))));
+        drop(store);
+
+        let settings = BrokerSettings::from_location(&location).await.unwrap();
+        assert_eq!(settings.get(HTTP_API_ADDR).as_deref(), Some("0.0.0.0:9001"));
+        // It doesn't stay open.
+        ConfigStore::open(dir.path()).unwrap();
+    }
+
+    /// The broker only reads its configuration: it makes no store next to a Turtle file.
+    #[tokio::test]
+    async fn a_datadir_with_a_turtle_file_alone_stays_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(CONFIG_GRAPH_FILE), ONE_SETTING).unwrap();
+        let location = ConfigLocation::Local(dir.path().to_path_buf());
+        let settings = BrokerSettings::from_location(&location).await.unwrap();
+        assert_eq!(settings.get(HTTP_API_ADDR).as_deref(), Some("0.0.0.0:9000"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
     #[tokio::test]
     async fn reads_a_datadir_via_a_file_url() {
-        let (dir, _store) = store_with(ONE_SETTING);
+        let (dir, store) = store_with(ONE_SETTING);
+        drop(store);
         let url = Url::from_directory_path(dir.path()).unwrap();
         let location = ConfigLocation::parse(url.as_str()).unwrap();
         let settings = BrokerSettings::from_location(&location).await.unwrap();

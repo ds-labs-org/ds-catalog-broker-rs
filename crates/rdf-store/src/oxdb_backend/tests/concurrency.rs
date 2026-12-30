@@ -201,7 +201,6 @@ fn delete_racing_upsert_leaves_a_whole_catalog_or_none() {
         let catalogs = rt.block_on(cache.query(CatalogQuery::all())).unwrap();
         let leftover = cache
             .store
-            .inner()
             .quads_for_pattern(None, None, None, Some(graph.as_ref().into()))
             .count();
         assert!(

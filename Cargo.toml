@@ -7,15 +7,9 @@ members = [
     "crates/dcp-core",
     "crates/crawler",
     "crates/policy-engine",
-    # Vendored as git submodules (see vendor/README.md) - contreforts-kg is
-    # the real Oxigraph-backed store this project's rdf-store crate builds
-    # on; contreforts-core and contreforts-config are its own hard
-    # dependencies, pulled in as first-class workspace members (not a
-    # separate nested workspace) so this root Cargo.toml's
-    # [workspace.dependencies] - not contreforts-workspace's own - decides
-    # shared versions and feature defaults, including oxigraph's
-    # `default-features = false` below.
-    "vendor/contreforts-kg",
+    # Vendored as git submodules (see vendor/README.md): contreforts-config
+    # holds the settings, and contreforts-core is its own dependency. Workspace
+    # members, because they inherit versions from [workspace.dependencies].
     "vendor/contreforts-core",
     "vendor/contreforts-core/declaration",
     "vendor/contreforts-config",
@@ -23,8 +17,8 @@ members = [
 
 [workspace.package]
 version = "0.1.0"
-# 2024, not this project's original 2021: contreforts-core/contreforts-kg/
-# contreforts-config all inherit `edition.workspace = true` from here, and
+# 2024, not this project's original 2021: contreforts-core and
+# contreforts-config inherit `edition.workspace = true` from here, and
 # their authors wrote them against 2024 - lowering it back to 2021 for them
 # would be the actual behavior change, not raising ours.
 edition = "2024"
@@ -86,23 +80,14 @@ base64 = "0.22"
 # a maintained JWT library is for - see ds-catalog-broker-rs's oauth2.rs
 # module doc.
 jsonwebtoken = "9"
-# default-features = false is load-bearing: contreforts-config's own
-# manifest does `oxigraph = { workspace = true }` unmodified (it has no
-# feature-switch of its own, unlike contreforts-kg after
-# contreforts/contreforts-kg#58), so *this* is the only place in the whole
-# graph that can turn RocksDB off for it. contreforts-kg's own
-# `default = ["rocksdb"]` feature (see vendor/contreforts-kg/Cargo.toml)
-# still re-enables `oxigraph/rocksdb` unless rdf-store's own dependency on
-# contreforts-kg is built with `--no-default-features` - see rdf-store's
-# Cargo.toml for which one this project actually uses.
-oxigraph = { version = "0.5.11", default-features = false }
-# The SPARQL evaluator oxigraph uses (0.5.11 pins `spareval = "=0.2.7"`).
-# Used only for its `QueryableDataset` trait, so rdf-store can evaluate a
-# per-caller ODRL-filtered view of the store through oxigraph's own
-# `on_queryable_dataset` without copying it. Cargo resolves this to the
-# same copy oxigraph pins; a mismatch would be a compile error, not a
-# silent second copy.
-spareval = { version = "0.2.7", default-features = false }
+# The store of the catalogs and of the settings (contreforts-config uses the
+# same one): pure Rust. `keyed-hash` because participants choose the terms that
+# are written. Same revision and features as contreforts-deepthought-bot, whose
+# engine embeds this broker: a second revision would be a second set of types.
+contreforts-oxdb = { git = "https://github.com/contreforts-ai/contreforts-oxdb", rev = "45c207fa83b9ad16c0ab72b788f9bbf0265cb90c", features = ["keyed-hash"] }
+# Writes the results of a query as SPARQL JSON. The version that goes with the
+# `spareval` of contreforts-oxdb.
+sparesults = "0.3.6"
 contreforts-core = { path = "vendor/contreforts-core" }
 contreforts-config = { path = "vendor/contreforts-config" }
 # Pure-Rust WASM interpreter (no cranelift/JIT) used by policy-engine's

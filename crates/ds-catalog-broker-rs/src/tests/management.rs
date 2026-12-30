@@ -262,11 +262,11 @@ async fn catalog_request_route_response_carries_optional_dataset_descriptors_thr
 
 /// The whole chain the test above skips: the real crawler fetches a
 /// DSP catalog carrying every optional descriptor from a mock
-/// participant, upserts it into a real `OxigraphCatalogCache`, and the
+/// participant, upserts it into a real `OxdbCatalogCache`, and the
 /// management API reads it back out of that store into the real
 /// client's `FederatedCatalogOffer`.
 #[tokio::test]
-async fn catalog_request_route_serves_crawled_dataset_descriptors_from_a_real_oxigraph_store() {
+async fn catalog_request_route_serves_crawled_dataset_descriptors_from_a_real_store() {
     let dsp_catalog = serde_json::json!({
         "@id": "cat-a",
         "participantId": "did:example:node-a",

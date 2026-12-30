@@ -7,7 +7,7 @@ use super::*;
 // `POST /sparql` evaluates every filtered query over a view of the
 // store holding only what `odrl_filter::dataset_is_visible` (via
 // `visible_resource_iris`) lets the caller see - see `sparql_route`'s
-// own doc comment, and `rdf_store::oxigraph_backend`'s
+// own doc comment, and `rdf_store::oxdb_backend`'s
 // `sparql_query_json_restricted` for the view itself. Named graphs in
 // the semantic cache are per-*participant* while ODRL policies are
 // per-*dataset*, so the view filters each quad by the dataset or
@@ -21,8 +21,8 @@ use super::*;
 // parses.
 
 /// Same idea as `oauth2_sparql_state`, but seeded with a caller-
-/// supplied catalog (via `test_state()`'s real Oxigraph
-/// backend) rather than the fixed single-dataset `participant_catalog`
+/// supplied catalog (via `test_state()`'s real store)
+/// rather than the fixed single-dataset `participant_catalog`
 /// fixture - the SPARQL analogue of `oauth2_state_with_catalog`, which
 /// does the same thing for `GET /catalog`/the management API.
 async fn oauth2_sparql_state_with_catalog(
@@ -692,7 +692,7 @@ fn a_huge_sparql_max_concurrent_is_capped_rather_than_panicking() {
 
 // --- Status mapping of SPARQL failures ---------------------------------
 
-async fn error_answer(err: rdf_store::oxigraph_backend::SparqlError) -> (StatusCode, String) {
+async fn error_answer(err: rdf_store::oxdb_backend::SparqlError) -> (StatusCode, String) {
     let response = crate::routes::sparql::error_response(err, Duration::from_millis(250));
     let status = response.status();
     let body = response.into_body().collect().await.unwrap().to_bytes();
@@ -703,7 +703,7 @@ async fn error_answer(err: rdf_store::oxigraph_backend::SparqlError) -> (StatusC
 /// nothing of the store.
 #[tokio::test]
 async fn a_store_read_failure_answers_500_with_a_fixed_body() {
-    use rdf_store::oxigraph_backend::SparqlError;
+    use rdf_store::oxdb_backend::SparqlError;
     let (status, body) = error_answer(SparqlError::Store(
         "corrupt quad in /var/lib/broker/store".to_string(),
     ))
@@ -717,7 +717,7 @@ async fn a_store_read_failure_answers_500_with_a_fixed_body() {
 /// A store that kept changing is a temporary condition: 503, not 400.
 #[tokio::test]
 async fn a_store_that_keeps_changing_answers_503() {
-    use rdf_store::oxigraph_backend::SparqlError;
+    use rdf_store::oxdb_backend::SparqlError;
     let (status, body) = error_answer(SparqlError::StoreBusy).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(body.contains("kept changing"), "body: {body}");
@@ -727,7 +727,7 @@ async fn a_store_that_keeps_changing_answers_503() {
 /// An error in the caller's own query stays 400.
 #[tokio::test]
 async fn a_query_evaluation_error_answers_400() {
-    use rdf_store::oxigraph_backend::SparqlError;
+    use rdf_store::oxdb_backend::SparqlError;
     let (status, _) = error_answer(SparqlError::Evaluation("bad filter".to_string())).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }

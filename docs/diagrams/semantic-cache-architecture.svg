@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 660" role="img"
-     aria-label="Internal architecture of the semantic cache. crates/crawler parses a crawled DSP response into a catalog_core::Catalog domain value, including a generic properties map, and upserts it through the CatalogCache trait. The Oxigraph-backed implementation stores each origin node as its own named graph, decomposed into real DCAT triples (dcat:Catalog, dcat:Dataset, dcat:Distribution, dcat:DataService) plus one triple per generic property, using fcns:property/&lt;key&gt; as the predicate. crawler::collect_datasets_and_services populates title, description, version, creatorName, thumbnail, and keywords this way when the source catalog provides them; any other property key round-trips the same way. Three HTTP surfaces read from the store: a per-participant dataset list, a real SPARQL 1.1 query endpoint, and the management API's catalog request endpoint, which decodes properties back into the federated-catalog-client wire format. An automated test proves the properties round-trip from a crawled DSP response through a real Oxigraph store to the management API. None of these surfaces answer the Dataspace Protocol's own CatalogRequestMessage.">
+     aria-label="Internal architecture of the semantic cache. crates/crawler parses a crawled DSP response into a catalog_core::Catalog domain value, including a generic properties map, and upserts it through the CatalogCache trait. The contreforts-oxdb implementation stores each origin node as its own named graph, decomposed into real DCAT triples (dcat:Catalog, dcat:Dataset, dcat:Distribution, dcat:DataService) plus one triple per generic property, using fcns:property/&lt;key&gt; as the predicate. crawler::collect_datasets_and_services populates title, description, version, creatorName, thumbnail, and keywords this way when the source catalog provides them; any other property key round-trips the same way. Three HTTP surfaces read from the store: a per-participant dataset list, a real SPARQL 1.1 query endpoint, and the management API's catalog request endpoint, which decodes properties back into the federated-catalog-client wire format. An automated test proves the properties round-trip from a crawled DSP response through a real store to the management API. None of these surfaces answer the Dataspace Protocol's own CatalogRequestMessage.">
   <style>
     .bg { fill: #ffffff; }
     .box { fill: #f8fafc; stroke: #334155; stroke-width: 1.5; }
@@ -48,7 +48,7 @@
   <rect class="bg" x="0" y="0" width="980" height="660" />
 
   <text class="title" x="490" y="26" text-anchor="middle">Internal architecture: the semantic cache</text>
-  <text class="caption" x="490" y="44" text-anchor="middle">crates/crawler → catalog_core::Catalog → CatalogCache trait → OxigraphCatalogCache</text>
+  <text class="caption" x="490" y="44" text-anchor="middle">crates/crawler → catalog_core::Catalog → CatalogCache trait → OxdbCatalogCache</text>
 
   <!-- crawler -->
   <rect class="box" x="40" y="64" width="230" height="72" rx="6" />
@@ -71,10 +71,10 @@
   <path class="flow" marker-end="url(#arrow-flow)" d="M 270,100 L 310,100" />
   <path class="flow" marker-end="url(#arrow-flow)" d="M 540,100 L 580,100" />
 
-  <!-- OxigraphCatalogCache -->
+  <!-- OxdbCatalogCache -->
   <rect class="cache" x="140" y="164" width="700" height="210" rx="8" />
-  <text class="cachetext title" x="490" y="190" text-anchor="middle">OxigraphCatalogCache</text>
-  <text class="cachetext caption" x="490" y="208" text-anchor="middle">rdf_store::oxigraph_backend — built on contreforts_kg::GraphStore (Oxigraph)</text>
+  <text class="cachetext title" x="490" y="190" text-anchor="middle">OxdbCatalogCache</text>
+  <text class="cachetext caption" x="490" y="208" text-anchor="middle">rdf_store::oxdb_backend — built on contreforts-oxdb</text>
 
   <!-- named graphs -->
   <rect class="graph" x="170" y="226" width="200" height="122" rx="6" />
@@ -105,7 +105,7 @@
   <text class="mechtext title" x="490" y="420" text-anchor="middle">Generic properties → triples</text>
   <text class="mechtext sublabel" x="490" y="440" text-anchor="middle">Each Dataset.properties entry becomes one triple: &lt;dataset-iri&gt; fcns:property/&lt;key&gt; "&lt;value&gt;" .</text>
   <text class="mechtext sublabel" x="490" y="456" text-anchor="middle">crawler populates title/description/version/creatorName/thumbnail/keywords this way when present;</text>
-  <text class="mechtext sublabel" x="490" y="472" text-anchor="middle">any other key round-trips the same way — see rdf_store::oxigraph_backend's module doc for the mapping</text>
+  <text class="mechtext sublabel" x="490" y="472" text-anchor="middle">any other key round-trips the same way — see rdf_store::oxdb_backend's module doc for the mapping</text>
 
   <!-- http-api reads, this product's three serving surfaces -->
   <rect class="box" x="170" y="520" width="200" height="64" rx="6" />
@@ -127,5 +127,5 @@
   <text class="caption" x="490" y="504" text-anchor="middle">query() / SPARQL evaluation / properties decode</text>
 
   <text class="caption" x="490" y="610" text-anchor="middle">None of these surfaces answer the DSP CatalogRequestMessage — that's the connector's other components' job.</text>
-  <text class="caption" x="490" y="626" text-anchor="middle">The full crawl → Oxigraph → mgmt-API round trip for properties is covered by an automated test (see README).</text>
+  <text class="caption" x="490" y="626" text-anchor="middle">The full crawl → store → mgmt-API round trip for properties is covered by an automated test (see README).</text>
 </svg>

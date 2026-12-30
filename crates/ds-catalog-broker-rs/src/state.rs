@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rdf_store::oxigraph_backend::OxigraphCatalogCache;
+use rdf_store::oxdb_backend::OxdbCatalogCache;
 
 use crate::oauth2::OAuth2Verifier;
 use crate::{HolderIdentity, config, odrl_filter};
@@ -12,12 +12,12 @@ use crate::{HolderIdentity, config, odrl_filter};
 /// Shared application state.
 #[derive(Clone)]
 pub struct AppState {
-    /// The Oxigraph store every route serves from: `GET /catalog`, the
+    /// The store every route serves from: `GET /catalog`, the
     /// management API and `/sparql` (through
-    /// `OxigraphCatalogCache::sparql_query_json`, which is not on the
+    /// `OxdbCatalogCache::sparql_query_json`, which is not on the
     /// `CatalogCache` trait). The crawler writes into the same store; with
     /// no participant configured it simply stays empty.
-    pub cache: Arc<OxigraphCatalogCache>,
+    pub cache: Arc<OxdbCatalogCache>,
     /// Shared HTTP client for this connector's own DCP *holder* role's
     /// outbound calls - `reqwest::Client` is cheap to clone (internally
     /// `Arc`-backed) and reuses connection pooling, so one instance lives
@@ -166,7 +166,7 @@ pub fn shutdown_delay_from_settings(settings: &config::BrokerSettings) -> Durati
 }
 
 impl AppState {
-    pub fn new(cache: Arc<OxigraphCatalogCache>) -> Self {
+    pub fn new(cache: Arc<OxdbCatalogCache>) -> Self {
         Self {
             cache,
             http: reqwest::Client::new(),
